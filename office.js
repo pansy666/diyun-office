@@ -105,13 +105,16 @@ function openOffice(mode, text = "") {
   $("office-result").replaceChildren();
   $("office-form").hidden = mode === "log";
   if (mode === "log") {
-    const items = state.officeItems.filter((item) => item.owner === person().id || item.attendees?.includes(person().id));
+    const items = state.officeItems.filter((item) => state.role === "manager" || item.owner === person().id || item.attendees?.includes(person().id));
     for (const item of items) {
       const row = element("article", "activity-row");
       row.append(element("strong", "", item.title), element("p", "", item.summary));
       const details = element("details", "chat-steps");
       details.append(element("summary", "", "查看办理依据"), stepList(item.steps));
       row.append(details);
+      const linked = item.recordId && getRecord(item.recordId);
+      if (linked) row.append(element("p", "", linked.id + " · " + statusLabels[linked.status] + (linked.comment ? " · " + linked.comment : "")));
+      else if (item.owner === person().id && state.role === "employee") row.append(action("提交主管审批", "button button-secondary", () => { registerOffice(item); save(); render(); openOffice("log"); }));
       $("office-result").append(row);
     }
     if (!items.length) $("office-result").append(element("p", "empty", "还没有办公记录。预约会议或保存预检单后会显示在这里。"));
@@ -130,11 +133,11 @@ function conflict(date, begin, end, attendees) {
   if (weekday === 0 || weekday === 6) return "周末";
   if (begin < 540 || end > 1080 || (begin < 780 && end > 720)) return "超出办公时段或与午休重叠";
   const overlap = (start, finish) => begin < finish && end > start;
-  const leave = state.records.find((r) => attendees.includes(r.owner) && r.status === "approved" && r.start <= date && date <= r.end);
+  const leave = state.records.find((r) => attendees.includes(r.owner) && !r.kind && r.status === "approved" && r.start <= date && date <= r.end);
   if (leave) return leave.name + "已有获批请假";
   if (attendees.includes("zhao") && overlap(540, 570)) return "赵宁有晨会（09:00–09:30）";
   if (overlap(840, 900)) return "会议室 A 已被部门例会预订（14:00–15:00）";
-  const booked = state.officeItems.find((item) => item.kind === "meeting" && item.date === date && overlap(item.begin, item.end));
+  const booked = state.officeItems.find((item) => item.kind === "meeting" && getRecord(item.recordId)?.status !== "rejected" && item.date === date && overlap(item.begin, item.end));
   if (booked) return "会议室 A 已预约「" + booked.topic + "」";
   return "";
 }
@@ -209,7 +212,16 @@ function runOfficePlan(event) {
   setOfficeTrace(proposal.steps);
   const block = element("section", "plan-result");
   block.append(element("h3", "", officeMode === "meeting" ? "排期结果" : "预检结果"), element("p", "", proposal.summary), stepList(proposal.steps));
-  if (proposal.item) block.append(action(officeMode === "meeting" ? "确认预约" : "保存预检单", "button button-primary", commitOffice));
+  if (proposal.item && state.role === "employee") {
+    const reason = element("textarea");
+    reason.id = "office-reason";
+    reason.maxLength = 300;
+    reason.placeholder = "补充业务目的或特殊情况";
+    const label = element("label", "", "申请说明（可选）");
+    label.append(reason);
+    block.append(label, polishControl(reason, "申请理由"));
+  }
+  if (proposal.item) block.append(action(state.role === "employee" ? "提交主管审批" : (officeMode === "meeting" ? "确认预约" : "保存预检单"), "button button-primary", commitOffice));
   result.append(block);
   block.scrollIntoView({block:"nearest"});
 }
@@ -222,14 +234,17 @@ function commitOffice() {
     $("office-result").replaceChildren(element("p","form-error","时段已被占用，请重新查找。"));
     return;
   }
-  const confirmation = item.kind === "meeting" ? "已预约" : "已保存";
+  const confirmation = state.role === "employee" ? "已提交主管审批" : item.kind === "meeting" ? "已预约" : "已保存";
   const steps = [...proposal.steps, {name:"确认并写入", description:"已写入当前浏览器的办公记录"}];
-  state.officeItems.unshift({...item, owner:person().id, summary:proposal.summary, steps});
+  const note = $("office-reason")?.value.trim();
+  const entry = {...item, owner:person().id, summary:proposal.summary + (note ? "\n申请说明："+note : ""), steps};
+  if (state.role === "employee") registerOffice(entry);
+  state.officeItems.unshift(entry);
   chatMessages().push({role:"assistant",text:confirmation + " · " + item.title + "\n" + proposal.summary,steps});
   setOfficeTrace(steps);
   proposal = null;
   $("office-dialog").close();
-  renderChat();
+  render();
   toast(confirmation + "，可在「办公记录」查看。");
 }
 
@@ -240,4 +255,5 @@ function initOffice() {
   $("office-form").addEventListener("submit", runOfficePlan);
   $("office-form").addEventListener("input", () => { proposal = null; $("office-result").replaceChildren(); });
 }
+
 

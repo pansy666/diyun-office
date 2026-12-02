@@ -225,7 +225,7 @@ function navigate() {
     else link.removeAttribute("aria-current");
   }
   $("crumb").textContent = routes[page];
-  document.title = "滴云智能办公 · " + routes[page];
+  document.title = "智能办公agent · " + routes[page];
   if (lastPage && lastPage !== page) window.scrollTo(0, 0);
   lastPage = page;
   if (page === "home") {
@@ -294,7 +294,7 @@ function renderQueue(records) {
     const item = action("", "queue-item", () => showDetail(record.id));
     const copy = element("span", "queue-copy");
     const name = state.role === "manager" ? record.name + " · " : "";
-    copy.append(element("span", "queue-title", name + record.type), element("span", "queue-meta", period(record) + " · " + numberOfDays(record) + "天"));
+    copy.append(element("span", "queue-title", name + record.type), element("span", "queue-meta", period(record) + " · " + (record.kind ? record.type : numberOfDays(record) + "天")));
     item.append(element("span", "queue-avatar", record.name.slice(0, 1)), copy, tag(record.status));
     queue.append(item);
   }
@@ -308,7 +308,7 @@ function renderTable(target, records, pending) {
     targetNode.append(element("div", "empty", message));
     return;
   }
-  const columns = ["申请编号", pending ? "申请人" : "请假类型", "日期", "状态", "操作"];
+  const columns = ["申请编号", pending ? "申请人" : "业务类型", "日期", "状态", "操作"];
   const wrap = element("div", "table-scroll");
   const table = element("table");
   const head = table.createTHead().insertRow();
@@ -322,7 +322,7 @@ function renderTable(target, records, pending) {
     const row = body.insertRow();
     row.insertCell().textContent = record.id;
     row.insertCell().textContent = pending ? record.name + " · " + record.type : record.type;
-    row.insertCell().textContent = period(record) + " · " + numberOfDays(record) + "天";
+    row.insertCell().textContent = period(record) + " · " + (record.kind ? record.type : numberOfDays(record) + "天");
     row.insertCell().append(tag(record.status));
     row.insertCell().append(action(pending ? "处理" : "查看", "button button-secondary", () => showDetail(record.id)));
   }
@@ -351,7 +351,7 @@ function render() {
   $("nav-count").textContent = manager ? pending.length : "";
   $("nav-count").hidden = !manager || !pending.length;
   $("queue-title").textContent = manager ? "待办审批" : "等待审批";
-  $("queue-subtitle").textContent = manager ? "需要你处理的请假申请" : "你已提交的请假申请";
+  $("queue-subtitle").textContent = manager ? "需要你处理的员工申请" : "你已提交的申请";
   const pendingLink = manager ? "#pending" : "#records";
   $("queue-link").href = pendingLink;
   $("metric-pending").closest("a").href = pendingLink;
@@ -361,12 +361,15 @@ function render() {
   renderQueue(pending);
   renderRecords();
   renderTable("pending-list", manager ? pending : [], true);
+  $("review-history").hidden = !manager;
+  if (manager) renderTable("reviewed-list", state.records.filter(r => r.owner !== person().id && r.status !== "pending"), false);
   renderTrace();
 }
 
 function openLeave(draft = {}) {
   $("leave-error").textContent = "";
   $("leave-form").reset();
+  $("leave-polish").replaceChildren(polishControl($("leave-reason"), "申请理由"));
   if (draft.type) $("leave-type").value = draft.type;
   $("leave-start").value = draft.start || today;
   $("leave-end").value = draft.end || draft.start || today;
@@ -395,6 +398,7 @@ function submitLeave(event) {
 }
 
 function adviceFor(record) {
+  if (record.kind) return officeAdvice(record);
   const days = numberOfDays(record);
   const handoff = /交接|同事|代办/.test(record.reason);
   const needsReview = days > 1 && !handoff;
@@ -426,8 +430,8 @@ function showDetail(id, openAdvice = false) {
   const body = $("detail-body");
   const details = element("dl", "details");
   addDetailRow(details, "申请人", record.name);
-  addDetailRow(details, "假别", record.type);
-  addDetailRow(details, "日期", record.start + " 至 " + record.end + "（" + numberOfDays(record) + "天）");
+  addDetailRow(details, "业务类型", record.type);
+  addDetailRow(details, "日期", record.start + " 至 " + record.end + (record.kind ? "" : "（" + numberOfDays(record) + "天）"));
   addDetailRow(details, "事由", record.reason);
   addDetailRow(details, "状态", tag(record.status));
   if (record.comment) addDetailRow(details, "审批意见", record.comment);
@@ -441,9 +445,18 @@ function showDetail(id, openAdvice = false) {
     workflow.href = "#workflow";
     workflow.addEventListener("click", () => dialog.close());
     advice.append(text, workflow);
-    const showAdvice = () => {
+    const showAdvice = async () => {
       text.textContent = adviceFor(record);
       advice.hidden = false;
+      const query = (record.type + " " + record.reason).slice(0,400);
+      const refs = policyDocs.filter(doc => doc[1].split(" ").some(tag => query.includes(tag)));
+      if (refs.length) text.append("\n制度依据："+refs.map(doc=>"《"+doc[0]+"》"+doc[2]).join("\n"));
+      if (service.model) {
+        try {
+          const reply = await api("ask",{text:("请结合内部制度提出审批核对建议："+query).slice(0,400),session:crypto.randomUUID(),web:false});
+          text.append("\n模型建议："+reply.answer);
+        } catch { text.append("\n模型暂不可用，请按上述核对项人工复核。"); }
+      }
     };
     const inspect = action("获取审批建议", "button button-secondary", showAdvice);
     const form = element("form", "decision-form");
@@ -455,7 +468,7 @@ function showDetail(id, openAdvice = false) {
     label.append(comment);
     const controls = element("div", "dialog-actions");
     controls.append(action("驳回", "button button-danger", () => decide(id, "rejected", comment.value)), action("批准", "button button-primary", () => decide(id, "approved", comment.value)));
-    form.append(label, controls);
+    form.append(label, polishControl(comment, "审批意见"), controls);
     form.addEventListener("submit", (event) => event.preventDefault());
     body.append(inspect, advice, form);
     if (openAdvice) showAdvice();
@@ -469,6 +482,7 @@ function decide(id, status, comment) {
     toast("此申请当前无法审批。");
     return;
   }
+  if (status === "rejected" && !comment.trim()) { window.alert("请填写驳回理由，方便员工修改。"); return; }
   record.status = status;
   record.comment = comment.trim();
   recordTrace("decision", [{ name: "审批操作", description: record.id + " · " + statusLabels[status] }]);
@@ -582,7 +596,16 @@ for (const button of document.querySelectorAll("[data-open-form]")) button.addEv
 for (const button of document.querySelectorAll("[data-close]")) button.addEventListener("click", () => $(button.dataset.close).close());
 window.addEventListener("hashchange", navigate);
 new ResizeObserver(drawOrbit).observe($("orbit"));
+initAssistant();
 initOffice();
 render();
 navigate();
 
+
+window.addEventListener("storage", event => {
+  if(event.key !== storeKey || !event.newValue) return;
+  const latest = JSON.parse(event.newValue);
+  state.records = latest.records;
+  state.officeItems = latest.officeItems || [];
+  render();
+});
