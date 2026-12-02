@@ -98,12 +98,26 @@ function expenseFields(text) {
 function openOffice(mode, text = "") {
   officeMode = mode;
   proposal = null;
-  const titles = { meeting: "安排会议", expense: "报销预检", log: "办公记录" };
+  const titles = { meeting: "会议申请", expense: "报销申请", log: "办公记录" };
   const hints = { meeting: "检查示例同事日历、已批请假和会议室 A 的占用情况。", expense: "按演示制度核对金额和材料，生成预检单。", log: "当前身份在本浏览器中的会议和预检单。" };
   $("office-title").textContent = titles[mode];
   $("office-subtitle").textContent = hints[mode];
   $("office-result").replaceChildren();
-  $("office-form").hidden = mode === "log";
+  const roleAction = $("office-role-action");
+  const needsEmployee = mode !== "log" && state.role === "manager";
+  roleAction.replaceChildren();
+  roleAction.hidden = !needsEmployee;
+  $("office-form").hidden = mode === "log" || needsEmployee;
+  if (needsEmployee) {
+    $("office-subtitle").textContent = "员工发起申请，主管在「待办审批」处理。";
+    roleAction.append(action("切换为员工并填写申请", "button button-primary", () => {
+      switchRole("employee");
+      openOffice(mode, text);
+    }));
+    setOfficeTrace([{ name: "任务分派", description: "等待切换为员工以发起申请" }]);
+    if (!$("office-dialog").open) $("office-dialog").showModal();
+    return "请切换为员工并填写申请。";
+  }
   if (mode === "log") {
     const items = state.officeItems.filter((item) => state.role === "manager" || item.owner === person().id || item.attendees?.includes(person().id));
     for (const item of items) {
@@ -117,7 +131,7 @@ function openOffice(mode, text = "") {
       else if (item.owner === person().id && state.role === "employee") row.append(action("提交主管审批", "button button-secondary", () => { registerOffice(item); save(); render(); openOffice("log"); }));
       $("office-result").append(row);
     }
-    if (!items.length) $("office-result").append(element("p", "empty", "还没有办公记录。预约会议或保存预检单后会显示在这里。"));
+    if (!items.length) $("office-result").append(element("p", "empty", "还没有办公记录。提交会议或报销申请后会显示在这里。"));
     setOfficeTrace([{ name: "查询办公记录", description: "读取当前身份参与的 " + items.length + " 条会议或预检记录" }]);
   } else {
     $("office-fields").replaceChildren(...(mode === "meeting" ? meetingFields(text) : expenseFields(text)));
@@ -212,7 +226,7 @@ function runOfficePlan(event) {
   setOfficeTrace(proposal.steps);
   const block = element("section", "plan-result");
   block.append(element("h3", "", officeMode === "meeting" ? "排期结果" : "预检结果"), element("p", "", proposal.summary), stepList(proposal.steps));
-  if (proposal.item && state.role === "employee") {
+  if (proposal.item) {
     const reason = element("textarea");
     reason.id = "office-reason";
     reason.maxLength = 300;
@@ -221,31 +235,34 @@ function runOfficePlan(event) {
     label.append(reason);
     block.append(label, polishControl(reason, "申请理由"));
   }
-  if (proposal.item) block.append(action(state.role === "employee" ? "提交主管审批" : (officeMode === "meeting" ? "确认预约" : "保存预检单"), "button button-primary", commitOffice));
+  if (proposal.item) block.append(action("提交审批", "button button-primary", commitOffice));
   result.append(block);
   block.scrollIntoView({block:"nearest"});
 }
 
 function commitOffice() {
-  if (!proposal?.item) return;
+  if (!proposal?.item || state.role !== "employee") return;
   const item = proposal.item;
   if (item.kind === "meeting" && conflict(item.date, item.begin, item.end, item.attendees)) {
     proposal = null;
     $("office-result").replaceChildren(element("p","form-error","时段已被占用，请重新查找。"));
     return;
   }
-  const confirmation = state.role === "employee" ? "已提交主管审批" : item.kind === "meeting" ? "已预约" : "已保存";
+  const confirmation = "已提交主管审批";
   const steps = [...proposal.steps, {name:"确认并写入", description:"已写入当前浏览器的办公记录"}];
   const note = $("office-reason")?.value.trim();
   const entry = {...item, owner:person().id, summary:proposal.summary + (note ? "\n申请说明："+note : ""), steps};
-  if (state.role === "employee") registerOffice(entry);
+  registerOffice(entry);
   state.officeItems.unshift(entry);
   chatMessages().push({role:"assistant",text:confirmation + " · " + item.title + "\n" + proposal.summary,steps});
   setOfficeTrace(steps);
   proposal = null;
   $("office-dialog").close();
   render();
-  toast(confirmation + "，可在「办公记录」查看。");
+  $("record-filter").value = "all";
+  renderRecords();
+  location.hash = "records";
+  toast(entry.recordId + " 已提交，等待主管审批。");
 }
 
 function initOffice() {

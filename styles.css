@@ -225,3 +225,5 @@ textarea { resize: vertical; min-width: 0; }
 .chat-steps summary { cursor:pointer; }
 @media (max-width:740px){.scenes{gap:6px}.scenes button{flex-direction:column;align-items:flex-start;padding:9px;gap:5px}.scenes small{font-size:.75rem}.scenes .card-icon{width:28px;height:28px}}
 
+
+.application-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }

@@ -153,7 +153,7 @@ function loadState() {
 const previous = loadState();
 const state = {
   officeItems: Array.isArray(previous.officeItems) ? previous.officeItems : [],
-  role: previous.role === "employee" ? "employee" : "manager",
+  role: previous.role === "manager" ? "manager" : "employee",
   records: Array.isArray(previous.records) ? previous.records : initialRecords,
   trace: Array.isArray(previous.trace) ? previous.trace : [],
   chats: previous.chats && typeof previous.chats === "object" ? previous.chats : {}
@@ -517,7 +517,12 @@ function summarise(records, empty) {
 }
 
 function respond(message) {
-  const scene = officeIntent(message);
+  const kind = /报销/.test(message) ? "expense" : /会议/.test(message) ? "meeting" : "";
+  if (kind && /查|进度|状态/.test(message) && /申请|进度|状态/.test(message) && !/OA-\d+/i.test(message)) {
+    recordTrace("records", [{ name: "查询申请", description: "读取当前身份的" + (kind === "expense" ? "报销" : "会议") + "申请" }]);
+    return {text: summarise(ownRecords().filter(record => record.kind === kind), "当前身份暂无此类申请。")};
+  }
+  const scene = /OA-\d+/i.test(message) ? "" : officeIntent(message);
   if (scene) {
     const result = openOffice(scene, message);
     return { text: result };
@@ -544,8 +549,8 @@ function respond(message) {
     return { text: summarise(pendingRecords(), "目前没有待审批申请。") };
   }
   if (/查询|进度|我的申请|申请状态/.test(message)) {
-    recordTrace("records", [{ name: "查询申请", description: "读取当前身份的请假申请" }]);
-    return { text: summarise(ownRecords(), "你还没有请假申请。") };
+    recordTrace("records", [{ name: "查询申请", description: "读取当前身份的申请" }]);
+    return { text: summarise(ownRecords(), "你还没有申请记录。") };
   }
   if (/请假|年假|事假|病假|婚假|产假|丧假/.test(message)) {
     recordTrace("leave", [{ name: "准备申请", description: "提取请假信息，等待用户确认提交" }]);
@@ -570,13 +575,14 @@ function send(value) {
 }
 
 $("today").textContent = new Intl.DateTimeFormat("zh-CN", { timeZone, month: "long", day: "numeric", weekday: "long" }).format(new Date());
-$("role").addEventListener("change", (event) => {
-  state.role = event.target.value;
+function switchRole(role) {
+  state.role = role;
   state.trace = [];
   save();
   render();
   toast("已切换为" + (state.role === "manager" ? "主管" : "员工") + "视角");
-});
+}
+$("role").addEventListener("change", (event) => switchRole(event.target.value));
 $("chat-form").addEventListener("submit", (event) => {
   event.preventDefault();
   send($("chat-input").value);
