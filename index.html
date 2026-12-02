@@ -7,12 +7,12 @@
   <meta name="color-scheme" content="light">
   <title>智能办公agent · 工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="styles.css?v=internal-1">
-  <script defer src="model.js?v=internal-1"></script>
-  <script defer src="assistant.js?v=internal-1"></script>
-  <script defer src="expense-assist.js?v=internal-1"></script>
-  <script defer src="office.js?v=internal-1"></script>
-  <script defer src="app.js?v=internal-1"></script>
+  <link rel="stylesheet" href="styles.css?v=deepseek-1">
+  <script defer src="model.js?v=deepseek-1"></script>
+  <script defer src="assistant.js?v=deepseek-1"></script>
+  <script defer src="expense-assist.js?v=deepseek-1"></script>
+  <script defer src="office.js?v=deepseek-1"></script>
+  <script defer src="app.js?v=deepseek-1"></script>
 </head>
 <body>
   <aside class="sidebar" aria-label="侧边导航">
@@ -110,8 +110,8 @@
   <dialog id="model-dialog" aria-labelledby="model-title">
     <div class="dialog-top"><div><h2 id="model-title">配置本页模型</h2><p>密钥仅在本页内存中，刷新后清除。仅使用可信服务地址和演示数据。</p></div><button class="icon-button" data-close="model-dialog" aria-label="关闭">×</button></div>
     <form id="model-form" class="form-fields" autocomplete="off">
-      <label class="full">Chat Completions HTTPS 地址<input type="url" id="model-endpoint" value="https://api.openai.com/v1/chat/completions" required></label>
-      <label class="full">模型名称<input id="model-name" value="gpt-4o-mini" maxlength="100" required></label>
+      <label class="full">Chat Completions HTTPS 地址<input type="url" id="model-endpoint" value="https://api.deepseek.com/chat/completions" required></label>
+      <label class="full">模型名称<input id="model-name" value="deepseek-flash" maxlength="100" required></label>
       <label class="full">API 密钥<input id="model-key" type="password" autocomplete="off" required></label>
       <button type="submit" class="button button-primary">测试并连接</button><button type="button" id="forget-model" class="button button-secondary">清除密钥</button>
     </form><p id="model-status" role="status"></p>

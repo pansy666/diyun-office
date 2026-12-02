@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 from typing import TypedDict
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException
@@ -22,7 +23,16 @@ ARTICLES = {
 app = FastAPI()
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]", "testserver"])
 memory = Redis.from_url(os.environ["REDIS_URL"], decode_responses=True, socket_connect_timeout=3) if os.getenv("REDIS_URL") else None
-model = ChatOpenAI(model=os.getenv("MODEL_NAME", "gpt-4o-mini"), api_key=os.environ["MODEL_API_KEY"], base_url=os.getenv("MODEL_BASE_URL") or None, temperature=0, timeout=25, max_retries=0) if os.getenv("MODEL_API_KEY") else None
+MODEL_BASE_URL = os.getenv("MODEL_BASE_URL") or "https://api.deepseek.com"
+model = ChatOpenAI(
+    model=os.getenv("MODEL_NAME") or "deepseek-flash",
+    api_key=os.environ["MODEL_API_KEY"],
+    base_url=MODEL_BASE_URL,
+    extra_body={"thinking": {"type": "disabled"}} if urlsplit(MODEL_BASE_URL).hostname == "api.deepseek.com" else None,
+    temperature=0,
+    timeout=25,
+    max_retries=0,
+) if os.getenv("MODEL_API_KEY") else None
 
 
 class Ask(BaseModel):

@@ -23,6 +23,9 @@ async function browserCompletion(system, content, structured = false) {
   const config = browserModel;
   if (!config) throw new Error("请先配置模型。");
   const body = {model: config.name, messages: [{role:"system",content:system},{role:"user",content}]};
+  if (new URL(config.endpoint).origin === "https://api.deepseek.com") {
+    body.thinking = {type:"disabled"};
+  }
   if (structured) body.response_format = {type:"json_object"};
   let response;
   try {

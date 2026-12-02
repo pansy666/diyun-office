@@ -4,7 +4,7 @@
 
 ## 体验报销审批
 
-1. 在右上角打开「配置模型」，填写支持浏览器跨域请求的 Chat Completions HTTPS 地址、模型名和个人演示密钥，再测试连接。密钥只保存在当前页面的 JavaScript 内存中，可手动清除，刷新即失效。使用受信任的端点与虚构数据。
+1. 在右上角打开「配置模型」，默认使用 DeepSeek 的 deepseek-flash，输入个人 DeepSeek API 密钥后测试连接。API 地址和模型名可改为其他支持浏览器跨域请求的 Chat Completions 服务。密钥只保存在当前页面的 JavaScript 内存中，可手动清除，刷新即失效。使用受信任的端点与虚构数据。
 2. 员工在办公助手输入「去北京出差，住宿一晚花了 680 元」，或在报销弹窗里描述费用。点击「提取表单信息」，预览并采用确认字段。凭证状态由本人核对。
 3. 点击「核对报销条件」，页面根据制度算出超额 180 元并列出应备凭证。选择「仅有发票」时，页面提示补交住宿清单。确认后提交审批。
 4. 同一浏览器切换到主管视角，在待办审批中打开单据，查看制度条款和模拟案例。点击「获取审批建议」可生成有据可查的核对摘要。主管确认实际缺项、采用或修改起草的补交说明，再决定批准或驳回。
@@ -23,4 +23,4 @@
 
 GitHub Pages 直接托管静态前端。也可以运行 `python -m http.server 8000 --bind 127.0.0.1` 并打开 http://localhost:8000 。
 
-如需运行已有 FastAPI 服务，在仓库根目录创建 .env，配置 MODEL_API_KEY、MODEL_NAME 及可选 MODEL_BASE_URL，再运行 `docker compose up -d --build`。FastAPI 提供服务端草稿、内部检索与生成接口，原会话 API 可接 Redis。浏览器端配置的模型优先用于当前页面的模型功能。
+如需运行已有 FastAPI 服务，在仓库根目录创建 .env，配置 MODEL_API_KEY。默认模型为 deepseek-flash、地址为 https://api.deepseek.com，可通过 MODEL_NAME 和 MODEL_BASE_URL 覆盖，再运行 `docker compose up -d --build`。FastAPI 提供服务端草稿、内部检索与生成接口，原会话 API 可接 Redis。浏览器端配置的模型优先用于当前页面的模型功能。
