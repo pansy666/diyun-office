@@ -1,0 +1,243 @@
+"use strict";
+
+const staff = { zhang: "张敏", zhao: "赵宁", lin: "林晓", xu: "许明" };
+const examplePolicy = {
+  "住宿": { limit: 500, unit: "晚", evidence: "住宿发票与住宿清单", ref: "演示差旅制度 §2" },
+  "餐费": { limit: 100, unit: "人次", evidence: "餐饮发票与用餐事由", ref: "演示费用制度 §3" },
+  "市内交通": { limit: 150, unit: "天", evidence: "发票与行程单", ref: "演示差旅制度 §4" }
+};
+let officeMode = "";
+let proposal;
+
+function officeIntent(text) {
+  if (/办公记录|我的会议|查询会议|预检记录|会议记录|会议预约记录/.test(text)) return "log";
+  if (/会议|排期|开会|约会时间/.test(text)) return "meeting";
+  if (/报销|住宿费|餐费|交通费|差旅费/.test(text)) return "expense";
+  return "";
+}
+
+function stepList(steps) {
+  const list = element("ol", "step-list");
+  for (const step of steps) {
+    const item = element("li");
+    item.append(element("strong", "", step.name), element("span", "", step.description));
+    list.append(item);
+  }
+  return list;
+}
+
+function setOfficeTrace(steps) {
+  state.trace = steps;
+  save();
+  renderTrace();
+}
+
+function field(label, name, control) {
+  control.name = name;
+  control.required = true;
+  const wrap = element("label");
+  wrap.append(document.createTextNode(label), control);
+  return wrap;
+}
+
+function input(type, value, settings = {}) {
+  const node = element("input");
+  node.type = type;
+  node.value = value;
+  Object.assign(node, settings);
+  return node;
+}
+
+function select(values, value) {
+  const node = element("select");
+  for (const [key, label] of values) node.add(new Option(label, key));
+  node.value = value;
+  return node;
+}
+
+function timeText(minutes) {
+  return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+}
+
+function meetingFields(text) {
+  const date = parseDraft(text).start || relativeDate(1);
+  const hour = text.match(/(上午|下午|晚上)?\s*(\d{1,2})\s*(?:点(半|[0-5]?\d分?)?|[:：]([0-5]\d))/);
+  let time = 540;
+  if (hour) {
+    let h = Number(hour[2]);
+    if (/下午|晚上/.test(hour[1]) && h < 12) h += 12;
+    const minute = hour[3] === "半" ? 30 : parseInt(hour[3] || hour[4] || "0", 10);
+    if (h <= 23 && minute < 60) time = h * 60 + minute;
+  }
+  const duration = /60\s*分钟|一小时|1\s*小时/.test(text) ? "60" : "30";
+  const names = Object.entries(staff).filter(([id]) => id !== person().id);
+  const named = names.filter(([, name]) => text.includes(name));
+  const participants = element("fieldset", "participants full");
+  participants.append(element("legend", "", "邀请同事（可多选）"));
+  for (const [id, name] of names) {
+    const checkbox = input("checkbox", id);
+    checkbox.name = "attendee";
+    checkbox.checked = named.length ? named.some(([key]) => key === id) : id === names[0][0];
+    const label = element("label");
+    label.append(checkbox, name);
+    participants.append(label);
+  }
+  const topic = field("会议主题", "topic", input("text", "项目同步", {maxLength: 60}));
+  topic.className = "full";
+  return [topic, participants, field("首选日期", "date", input("date", date, { min: today })), field("首选时间", "time", input("time", timeText(time))), field("会议时长", "duration", select([["30","30 分钟"],["60","60 分钟"]], duration))];
+}
+
+function expenseFields(text) {
+  const category = Object.keys(examplePolicy).find((name) => text.includes(name)) || (/交通/.test(text) ? "市内交通" : "住宿");
+  const amount = text.match(/(\d+(?:\.\d{1,2})?)\s*(?:元|块)/)?.[1] || "";
+  const qty = text.match(/(\d+)\s*(?:晚|人次|天)/)?.[1] || "1";
+  const options = Object.keys(examplePolicy).map((name) => [name, name]);
+  return [field("费用类型", "category", select(options, category)), field("总金额（元）", "amount", input("number", amount, {min: ".01", max: "9999999", step: ".01"})), field("数量（晚 / 人次 / 天）", "quantity", input("number", qty, {min: "1", max: "999", step: "1"})), field("凭证准备情况", "receipt", select([["unknown","待核对"],["yes","发票与明细齐全"],["no","缺少凭证"]], /齐全/.test(text) ? "yes" : /无发票|缺少凭证/.test(text) ? "no" : "unknown"))];
+}
+
+function openOffice(mode, text = "") {
+  officeMode = mode;
+  proposal = null;
+  const titles = { meeting: "安排会议", expense: "报销预检", log: "办公记录" };
+  const hints = { meeting: "检查示例同事日历、已批请假和会议室 A 的占用情况。", expense: "按演示制度核对金额和材料，生成预检单。", log: "当前身份在本浏览器中的会议和预检单。" };
+  $("office-title").textContent = titles[mode];
+  $("office-subtitle").textContent = hints[mode];
+  $("office-result").replaceChildren();
+  $("office-form").hidden = mode === "log";
+  if (mode === "log") {
+    const items = state.officeItems.filter((item) => item.owner === person().id || item.attendees?.includes(person().id));
+    for (const item of items) {
+      const row = element("article", "activity-row");
+      row.append(element("strong", "", item.title), element("p", "", item.summary));
+      const details = element("details", "chat-steps");
+      details.append(element("summary", "", "查看办理依据"), stepList(item.steps));
+      row.append(details);
+      $("office-result").append(row);
+    }
+    if (!items.length) $("office-result").append(element("p", "empty", "还没有办公记录。预约会议或保存预检单后会显示在这里。"));
+    setOfficeTrace([{ name: "查询办公记录", description: "读取当前身份参与的 " + items.length + " 条会议或预检记录" }]);
+  } else {
+    $("office-fields").replaceChildren(...(mode === "meeting" ? meetingFields(text) : expenseFields(text)));
+    $("plan-btn").textContent = mode === "meeting" ? "查找可用时段" : "核对报销条件";
+    setOfficeTrace([{ name: "任务分派", description: "选择「" + titles[mode] + "」，提取已有信息并等待核对" }]);
+  }
+  if (!$("office-dialog").open) $("office-dialog").showModal();
+  return mode === "log" ? "已打开当前身份的办公记录。" : "已打开「" + titles[mode] + "」。核对信息后即可运行检查。";
+}
+
+function conflict(date, begin, end, attendees) {
+  const weekday = new Date(date + "T12:00:00Z").getUTCDay();
+  if (weekday === 0 || weekday === 6) return "周末";
+  if (begin < 540 || end > 1080 || (begin < 780 && end > 720)) return "超出办公时段或与午休重叠";
+  const overlap = (start, finish) => begin < finish && end > start;
+  const leave = state.records.find((r) => attendees.includes(r.owner) && r.status === "approved" && r.start <= date && date <= r.end);
+  if (leave) return leave.name + "已有获批请假";
+  if (attendees.includes("zhao") && overlap(540, 570)) return "赵宁有晨会（09:00–09:30）";
+  if (overlap(840, 900)) return "会议室 A 已被部门例会预订（14:00–15:00）";
+  const booked = state.officeItems.find((item) => item.kind === "meeting" && item.date === date && overlap(item.begin, item.end));
+  if (booked) return "会议室 A 已预约「" + booked.topic + "」";
+  return "";
+}
+
+function meetingPlan(data) {
+  const attendees = [person().id, ...data.getAll("attendee")];
+  if (attendees.length < 2) throw new Error("请至少选择一位同事。");
+  const topic = data.get("topic").trim();
+  if (!topic) throw new Error("请填写会议主题。");
+  const date = data.get("date");
+  const [hours, minutes] = data.get("time").split(":").map(Number);
+  const requested = hours * 60 + minutes;
+  const duration = Number(data.get("duration"));
+  const now = new Date();
+  const china = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now).split(":").map(Number);
+  const elapsed = (day, begin) => day === today && begin <= china[0] * 60 + china[1];
+  const firstConflict = elapsed(date, requested) ? "首选时间已过" : conflict(date, requested, requested + duration, attendees);
+  let slot;
+  if (!firstConflict) slot = {date, begin: requested};
+  for (let offset = 0; !slot && offset < 7; offset++) {
+    const day = addDays(date, offset);
+    const earliest = offset ? 540 : Math.max(540, Math.ceil(requested / 30) * 30);
+    for (let begin = earliest; begin + duration <= 1080; begin += 30) {
+      if (!elapsed(day, begin) && !conflict(day, begin, begin + duration, attendees)) { slot = {date: day, begin}; break; }
+    }
+  }
+  const names = attendees.map((id) => staff[id]).join("、");
+  const steps = [
+    {name:"任务分派", description:"安排「" + topic + "」，参与人 " + names + "，时长 " + duration + " 分钟"},
+    {name:"日程核对", description: date + " " + timeText(requested) + " · " + (firstConflict || "人员、请假及会议室检查通过")},
+    {name:"选择时段", description:slot ? (firstConflict ? "找到后续可用时段 " : "保留首选时段 ") + slot.date + " " + timeText(slot.begin) : "七天内未找到符合条件的时段，请调整日期或参与人"}
+  ];
+  if (!slot) return {steps, summary:"暂时没有可预约时段。"};
+  const end = slot.begin + duration;
+  const summary = slot.date + " " + timeText(slot.begin) + "–" + timeText(end) + " · 会议室 A · " + names;
+  return {steps, summary, item:{kind:"meeting", title:"会议 · " + topic, topic, attendees, date: slot.date, begin:slot.begin, end}};
+}
+
+function expensePlan(data) {
+  const category = data.get("category");
+  const rule = examplePolicy[category];
+  const cents = Math.round(Number(data.get("amount")) * 100);
+  const qty = Number(data.get("quantity"));
+  const limit = rule.limit * qty;
+  const excess = Math.max(0, cents - Math.round(limit * 100)) / 100;
+  const receipt = data.get("receipt");
+  const tasks = [];
+  if (excess) tasks.push("超标准 " + excess.toFixed(2) + " 元，需补充说明");
+  if (receipt !== "yes") tasks.push((receipt === "no" ? "请补齐" : "请核对") + rule.evidence);
+  const verdict = tasks.length ? tasks.join("。") + "。" : "金额在示例标准内，已声明材料齐全，可交财务复核。";
+  const steps = [
+    {name:"任务分派",description:"核对" + category + "费用 " + (cents / 100).toFixed(2) + " 元"},
+    {name:"制度检索",description:rule.ref + " · " + rule.limit + " 元 / " + rule.unit + "；应备" + rule.evidence},
+    {name:"计算与复核",description:qty + " " + rule.unit + " × " + rule.limit + " 元，标准合计 " + limit + " 元。凭证状态来自填写信息。"},
+    {name:"整理核对项",description:verdict}
+  ];
+  return {steps,summary:verdict,item:{kind:"expense", title:category + "预检 · " + (cents / 100).toFixed(2) + " 元"}};
+}
+
+function runOfficePlan(event) {
+  event.preventDefault();
+  const result = $("office-result");
+  result.replaceChildren();
+  proposal = null;
+  try {
+    const data = new FormData($("office-form"));
+    proposal = officeMode === "meeting" ? meetingPlan(data) : expensePlan(data);
+  } catch (error) {
+    result.append(element("p","form-error",error.message));
+    return;
+  }
+  setOfficeTrace(proposal.steps);
+  const block = element("section", "plan-result");
+  block.append(element("h3", "", officeMode === "meeting" ? "排期结果" : "预检结果"), element("p", "", proposal.summary), stepList(proposal.steps));
+  if (proposal.item) block.append(action(officeMode === "meeting" ? "确认预约" : "保存预检单", "button button-primary", commitOffice));
+  result.append(block);
+  block.scrollIntoView({block:"nearest"});
+}
+
+function commitOffice() {
+  if (!proposal?.item) return;
+  const item = proposal.item;
+  if (item.kind === "meeting" && conflict(item.date, item.begin, item.end, item.attendees)) {
+    proposal = null;
+    $("office-result").replaceChildren(element("p","form-error","时段已被占用，请重新查找。"));
+    return;
+  }
+  const confirmation = item.kind === "meeting" ? "已预约" : "已保存";
+  const steps = [...proposal.steps, {name:"确认并写入", description:"已写入当前浏览器的办公记录"}];
+  state.officeItems.unshift({...item, owner:person().id, summary:proposal.summary, steps});
+  chatMessages().push({role:"assistant",text:confirmation + " · " + item.title + "\n" + proposal.summary,steps});
+  setOfficeTrace(steps);
+  proposal = null;
+  $("office-dialog").close();
+  renderChat();
+  toast(confirmation + "，可在「办公记录」查看。");
+}
+
+function initOffice() {
+  for (const button of document.querySelectorAll("[data-scene]")) {
+    button.addEventListener("click", () => openOffice(button.dataset.scene));
+  }
+  $("office-form").addEventListener("submit", runOfficePlan);
+  $("office-form").addEventListener("input", () => { proposal = null; $("office-result").replaceChildren(); });
+}
+
