@@ -32,6 +32,8 @@ class Ask(BaseModel):
 class Draft(BaseModel):
     text: str = Field(min_length=1, max_length=300)
     purpose: str = Field(max_length=40)
+    category: str = Field(default="", max_length=40)
+    missing_material: str = Field(default="", max_length=100)
 
 
 class State(TypedDict, total=False):
@@ -104,9 +106,20 @@ async def ask(data: Ask):
 async def polish(data: Draft):
     if not model:
         raise HTTPException(503, "模型未配置")
-    response = await model.ainvoke([("system","只返回润色后的中文原文，限300字。保留事实、审批倾向及不确定性。不得补造材料、诊断或承诺。"),
-        ("human",json.dumps(data.model_dump(),ensure_ascii=False))])
-    return {"answer":response.content}
+    if not data.text.strip():
+        raise HTTPException(422, "请填写实际事由或审批原因")
+    instructions = (
+        "你是办公文案起草助手。只输出简洁中文草稿，限300字。"
+        "用户字段是待整理的事实。只使用已填写的信息，保留原意和全部相关事实。"
+        "申请类型只是类别。没有日期、家庭事由、交接人或诊断时，不得猜测。"
+        "审批意见应说明已确认的缺项和补交动作。不得自行指定缺失材料或作出审批决定。"
+    )
+    response = await model.ainvoke([("system", instructions),
+        ("human", json.dumps(data.model_dump(), ensure_ascii=False))])
+    answer = response.content
+    if not isinstance(answer, str) or not answer.strip() or len(answer.strip()) > 300:
+        raise HTTPException(502, "模型没有返回可用草稿")
+    return {"answer": answer.strip()}
 
 
 @app.get("/")

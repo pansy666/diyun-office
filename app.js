@@ -366,14 +366,19 @@ function render() {
   renderTrace();
 }
 
+let leaveDraftListeners;
 function openLeave(draft = {}) {
   $("leave-error").textContent = "";
   $("leave-form").reset();
-  $("leave-polish").replaceChildren(polishControl($("leave-reason"), "申请理由"));
   if (draft.type) $("leave-type").value = draft.type;
   $("leave-start").value = draft.start || today;
   $("leave-end").value = draft.end || draft.start || today;
   $("leave-reason").value = draft.reason || "";
+  leaveDraftListeners?.abort();
+  leaveDraftListeners = new AbortController();
+  $("leave-polish").replaceChildren(polishControl($("leave-reason"), "申请理由", {
+    category: () => $("leave-type").value, watch: $("leave-type"), signal: leaveDraftListeners.signal
+  }));
   if (!$("leave-dialog").open) $("leave-dialog").showModal();
 }
 
@@ -468,7 +473,7 @@ function showDetail(id, openAdvice = false) {
     label.append(comment);
     const controls = element("div", "dialog-actions");
     controls.append(action("驳回", "button button-danger", () => decide(id, "rejected", comment.value)), action("批准", "button button-primary", () => decide(id, "approved", comment.value)));
-    form.append(label, polishControl(comment, "审批意见"), controls);
+    form.append(label, polishControl(comment, "审批意见", {expense: record.kind === "expense", lodging: record.kind === "expense" && record.reason.startsWith("住宿") }), controls);
     form.addEventListener("submit", (event) => event.preventDefault());
     body.append(inspect, advice, form);
     if (openAdvice) showAdvice();

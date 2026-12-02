@@ -28,24 +28,74 @@ async function api(path, data) {
   if (!res.ok) throw new Error("服务暂时无法完成请求，请检查配置后重试。");
   return res.json();
 }
-function polishControl(field, purpose) {
-  const wrap = element("div","advice");
+function polishControl(field, purpose, context = {}) {
+  const wrap = element("div", "advice");
+  const example = element("p");
   const feedback = element("div");
-  const btn = action(service.model ? "AI 润色草稿" : "整理措辞（模板）","button button-secondary",async()=>{
-    const original=field.value.trim();
-    if (!original) { feedback.textContent="请先写下事实或具体原因。"; return; }
-    btn.disabled=true;
+  feedback.setAttribute("aria-live", "polite");
+  const review = purpose === "审批意见";
+  const material = element("input");
+  material.type = "text";
+  material.maxLength = 100;
+  material.placeholder = context.lodging
+    ? "如住宿清单（请按实际缺项填写）" : "填写实际缺少的材料";
+  const materialLabel = element("label", "", "缺少的材料");
+  materialLabel.append(material);
+  materialLabel.hidden = true;
+
+  function refresh() {
+    const missing = review && /缺.*(材料|凭证|附件|发票|清单)|补.*(材料|凭证|附件|发票|清单)|材料不全|材料不齐/.test(field.value);
+    materialLabel.hidden = !missing;
+    if (review && context.lodging) {
+      example.textContent = "填写示例（若确实缺住宿清单）：本次报销需要补充住宿清单，请补齐后重新提交。";
+    } else if (context.category?.() === "事假") {
+      example.textContent = "填写示例：周五家里有事，要请一天，工作已交接给小李。请替换为实际时间和交接情况。";
+    } else {
+      example.textContent = review ? "写下具体原因和员工下一步需要做什么。" : "写下实际事由，可补充日期和交接安排。";
+    }
+  }
+  field.addEventListener("input", refresh, {signal: context.signal});
+  context.watch?.addEventListener("change", refresh, {signal: context.signal});
+  refresh();
+
+  const btn = action(service.model ? "AI 起草" : "生成模板草稿", "button button-secondary", async () => {
+    const original = field.value.trim();
+    const missingMaterial = materialLabel.hidden ? "" : material.value.trim();
+    const category = context.category?.() || (context.expense ? "报销" : "");
+    if (!original) { feedback.textContent = "请先写下实际事由或具体审批原因。"; return; }
+    if (!materialLabel.hidden && !missingMaterial) {
+      feedback.textContent = "请填写实际缺少的材料，草稿才会写明要补什么。";
+      material.focus();
+      return;
+    }
+    const stale = () => field.value.trim() !== original ||
+      (materialLabel.hidden ? "" : material.value.trim()) !== missingMaterial ||
+      (context.category?.() || (context.expense ? "报销" : "")) !== category;
+    btn.disabled = true;
+    feedback.textContent = "正在生成草稿…";
     try {
-      const draft=service.model ? (await api("polish",{text:original,purpose})).answer :
-        (purpose === "审批意见" ? "审批意见：" : "申请事由：") + original.replace(/[。！!]+$/,"") + "。";
-      feedback.replaceChildren(element("p","",draft),action("采用草稿","button button-secondary",()=>{
-        if(field.value.trim()!==original){feedback.textContent="原文已修改，请重新生成草稿。";return;}
-        if(draft.length>field.maxLength){feedback.textContent="草稿超过字数限制，请缩短原文后重试。";return;}
-        field.value=draft;feedback.replaceChildren();
+      const sentence = original.replace(/[。！!]+$/, "");
+      const prior = /^(缺材料|缺少材料|材料不齐|材料不全|缺凭证|缺少凭证)$/.test(sentence) ? "" : sentence + "。";
+      const draft = service.model
+        ? (await api("polish", {text: original, purpose, category, missing_material: missingMaterial})).answer
+        : missingMaterial
+          ? prior + (context.expense ? "本次报销" : "本次申请") + "需要补充" + missingMaterial + "，请补齐后重新提交。"
+          : (review ? "" : "申请事由：") + original.replace(/[。！!]+$/, "") + "。";
+      feedback.replaceChildren(element("p", "", draft), action("采用草稿", "button button-secondary", () => {
+        if (stale()) { feedback.textContent = "填写内容有变化，请重新生成草稿。"; return; }
+        if (draft.length > field.maxLength) { feedback.textContent = "草稿超过字数限制，请缩短原文后重试。"; return; }
+        field.value = draft;
+        refresh();
+        feedback.replaceChildren();
       }));
-    } catch(e){feedback.textContent=e.message;} finally{btn.disabled=false;}
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      btn.disabled = false;
+    }
   });
-  wrap.append(btn,feedback);return wrap;
+  wrap.append(example, materialLabel, btn, feedback);
+  return wrap;
 }
 function knowledgeLog() {
   state.knowledge ||= {};
