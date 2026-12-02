@@ -7,10 +7,12 @@
   <meta name="color-scheme" content="light">
   <title>智能办公agent · 工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="styles.css?v=draft-1">
-  <script defer src="assistant.js?v=draft-1"></script>
-  <script defer src="office.js?v=draft-1"></script>
-  <script defer src="app.js?v=draft-1"></script>
+  <link rel="stylesheet" href="styles.css?v=internal-1">
+  <script defer src="model.js?v=internal-1"></script>
+  <script defer src="assistant.js?v=internal-1"></script>
+  <script defer src="expense-assist.js?v=internal-1"></script>
+  <script defer src="office.js?v=internal-1"></script>
+  <script defer src="app.js?v=internal-1"></script>
 </head>
 <body>
   <aside class="sidebar" aria-label="侧边导航">
@@ -34,7 +36,7 @@
   <div class="shell">
     <header class="toolbar">
       <div class="breadcrumb"><span class="mobile-brand brand-mark" data-icon="drop"></span><span>办公空间</span><span class="breadcrumb-slash">/</span><strong id="crumb">工作台</strong></div>
-      <div class="toolbar-actions">
+      <div class="toolbar-actions"><button type="button" class="button button-secondary" id="model-settings">配置模型</button>
         <span class="toolbar-date"><span data-icon="calendar"></span><span id="today"></span></span>
         <label class="role-select"><span data-icon="users"></span><span class="sr-only">切换演示身份</span><select id="role"><option value="manager">主管视角</option><option value="employee">员工视角</option></select><span data-icon="chevron"></span></label>
       </div>
@@ -67,7 +69,7 @@
             <div class="card-header"><span class="card-icon" data-icon="spark"></span><div><h2 id="chat-title">办公助手</h2><p>输入任务，或选择一个办公场景</p></div><button class="icon-button clear-chat" id="clear-chat" aria-label="清空对话" title="清空对话"><span data-icon="reset"></span></button></div>
             <div class="messages" id="messages" role="log" aria-live="polite"></div>
             <div class="composer">
-              <button class="button button-secondary" id="ask-policy">制度问答与联网搜索</button><div class="quick" id="quick" aria-label="快捷指令"></div>
+              <button class="button button-secondary" id="ask-policy">制度问答</button><button type="button" class="button button-secondary" id="library-open">内部知识库</button><div class="quick" id="quick" aria-label="快捷指令"></div>
               <form id="chat-form" class="chat-form"><label class="sr-only" for="chat-input">给办公助手发消息</label><input id="chat-input" maxlength="400" placeholder="输入消息，例如：我想请年假" required><button type="submit" class="send" aria-label="发送消息"><span data-icon="send"></span></button></form>
             </div>
           </section>
@@ -105,10 +107,25 @@
     </main>
   </div>
 
-  <dialog id="knowledge-dialog" aria-labelledby="knowledge-title"><div class="dialog-top"><div><h2 id="knowledge-title">制度问答</h2><p id="knowledge-mode"></p></div><button class="icon-button" data-close="knowledge-dialog" aria-label="关闭">×</button></div><div id="knowledge-history"></div><form id="knowledge-form" class="form-fields"><label class="full">问题<input required maxlength="400" id="knowledge-question" placeholder="例如：出差住宿一晚能报多少？"></label><label>资料来源<select id="knowledge-source"><option value="local">示例内部制度</option><option value="web">Tavily 联网搜索</option></select></label><button class="button button-primary">查询</button></form><p role="status" id="knowledge-status"></p></dialog>
+  <dialog id="model-dialog" aria-labelledby="model-title">
+    <div class="dialog-top"><div><h2 id="model-title">配置本页模型</h2><p>密钥仅在本页内存中，刷新后清除。仅使用可信服务地址和演示数据。</p></div><button class="icon-button" data-close="model-dialog" aria-label="关闭">×</button></div>
+    <form id="model-form" class="form-fields" autocomplete="off">
+      <label class="full">Chat Completions HTTPS 地址<input type="url" id="model-endpoint" value="https://api.openai.com/v1/chat/completions" required></label>
+      <label class="full">模型名称<input id="model-name" value="gpt-4o-mini" maxlength="100" required></label>
+      <label class="full">API 密钥<input id="model-key" type="password" autocomplete="off" required></label>
+      <button type="submit" class="button button-primary">测试并连接</button><button type="button" id="forget-model" class="button button-secondary">清除密钥</button>
+    </form><p id="model-status" role="status"></p>
+  </dialog>
+  <dialog id="library-dialog" aria-labelledby="library-title">
+    <div class="dialog-top"><div><h2 id="library-title">内部知识库</h2><p>查阅演示制度、凭证清单和模拟审批案例。</p></div><button class="icon-button" data-close="library-dialog" aria-label="关闭">×</button></div>
+    <nav class="application-actions" aria-label="下载 Word"><a class="button button-secondary" href="./knowledge/office-policies.docx" download>下载制度 Word</a><a class="button button-secondary" href="./knowledge/office-cases.docx" download>下载案例 Word</a></nav>
+    <label>搜索制度或条款 <input id="library-filter" type="search" maxlength="100"></label><div id="library-list"></div>
+  </dialog>
+  <dialog id="knowledge-dialog" aria-labelledby="knowledge-title"><div class="dialog-top"><div><h2 id="knowledge-title">制度问答</h2><p id="knowledge-mode"></p></div><button class="icon-button" data-close="knowledge-dialog" aria-label="关闭">×</button></div><div id="knowledge-history"></div><form id="knowledge-form" class="form-fields"><label class="full">问题<input required maxlength="400" id="knowledge-question" placeholder="例如：住宿超标后怎么补件？"></label><button type="submit" class="button button-primary">查内部资料</button></form><p role="status" id="knowledge-status"></p></dialog>
 <dialog id="office-dialog" aria-labelledby="office-title">
 <div class="dialog-top"><div><h2 id="office-title"></h2><p id="office-subtitle"></p></div><button type="button" class="icon-button" data-close="office-dialog" aria-label="关闭"><span data-icon="close"></span></button></div>
 <div id="office-role-action" class="dialog-actions" hidden></div>
+<div id="expense-assistant"></div>
 <form id="office-form">
 <div class="form-fields" id="office-fields"></div>
 <div class="dialog-actions"><button class="button button-primary" id="plan-btn">生成方案</button></div>

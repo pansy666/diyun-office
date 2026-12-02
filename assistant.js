@@ -1,5 +1,4 @@
 "use strict";
-let policyDocs = [];
 let service = {model:false, web:false, memory:false};
 function threadKey() {
   const key = "office-thread-" + state.role;
@@ -36,6 +35,7 @@ function polishControl(field, purpose, context = {}) {
   const review = purpose === "审批意见";
   const material = element("input");
   material.type = "text";
+  material.className = "draft-missing-material";
   material.maxLength = 100;
   material.placeholder = context.lodging
     ? "如住宿清单（请按实际缺项填写）" : "填写实际缺少的材料";
@@ -58,7 +58,7 @@ function polishControl(field, purpose, context = {}) {
   context.watch?.addEventListener("change", refresh, {signal: context.signal});
   refresh();
 
-  const btn = action(service.model ? "AI 起草" : "生成模板草稿", "button button-secondary", async () => {
+  const btn = action(modelAvailable() ? "AI 起草" : "生成模板草稿", "button button-secondary", async () => {
     const original = field.value.trim();
     const missingMaterial = materialLabel.hidden ? "" : material.value.trim();
     const category = context.category?.() || (context.expense ? "报销" : "");
@@ -76,8 +76,10 @@ function polishControl(field, purpose, context = {}) {
     try {
       const sentence = original.replace(/[。！!]+$/, "");
       const prior = /^(缺材料|缺少材料|材料不齐|材料不全|缺凭证|缺少凭证)$/.test(sentence) ? "" : sentence + "。";
-      const draft = service.model
-        ? (await api("polish", {text: original, purpose, category, missing_material: missingMaterial})).answer
+      const facts = {text:original, purpose, category, missing_material:missingMaterial};
+      const draft = browserModel
+        ? await browserCompletion("只用确认的事实写中文办公草稿，保留原意，不编造日期、材料、人员或审批结论，限300字。", JSON.stringify(facts))
+        : service.model ? (await api("polish", facts)).answer
         : missingMaterial
           ? prior + (context.expense ? "本次报销" : "本次申请") + "需要补充" + missingMaterial + "，请补齐后重新提交。"
           : (review ? "" : "申请事由：") + original.replace(/[。！!]+$/, "") + "。";
@@ -101,51 +103,63 @@ function knowledgeLog() {
   state.knowledge ||= {};
   return state.knowledge[state.role] ||= [];
 }
+
 function showKnowledge() {
-  const list=$("knowledge-history");list.replaceChildren();
-  for(const turn of knowledgeLog().slice(-4)){
-    const row=element("article","activity-row");
-    row.append(element("strong","",turn.q),element("p","",turn.a));
-    for(const s of turn.sources || []) {
-      if(!/^https?:\/\//i.test(s.url || ""))continue;
-      const link=element("a","subtle-link",s.title || s.url);link.href=s.url;link.target="_blank";link.rel="noopener noreferrer";row.append(link);
-    }
+  const list = $("knowledge-history");
+  list.replaceChildren();
+  for (const turn of knowledgeLog().slice(-4)) {
+    const row = element("article", "activity-row");
+    row.append(element("strong", "", turn.q), element("p", "", turn.a));
+    const refs = (turn.sources || []).filter(source => ["office-policies.docx","office-cases.docx"].includes(source.file));
+    if (refs.length) row.append(evidenceLinks(refs));
     list.append(row);
   }
-  $("knowledge-mode").textContent=service.model ? "模型根据检索资料作答 · " + (service.memory ? "Redis 会话记忆" : "浏览器会话记忆") : ("示例制度检索 · " + (service.memory ? "Redis 会话记忆" : "浏览器会话记忆"));
+  $("knowledge-mode").textContent = modelAvailable()
+    ? "检索内部条款，由模型整理回答和出处。"
+    : "当前显示检索到的原文。连接模型后可综合作答。";
 }
+
 async function knowledgeAsk(event) {
   event.preventDefault();
-  const q=$("knowledge-question").value.trim(), mode=$("knowledge-source").value, log=knowledgeLog();
-  if(!q)return;
-  const out=$("knowledge-status"),button=event.submitter;button.disabled=true;out.textContent="正在查询…";
+  const question = $("knowledge-question").value.trim();
+  if (!question) return;
+  const log = knowledgeLog();
+  const status = $("knowledge-status");
+  const button = event.submitter;
+  button.disabled = true;
+  status.textContent = "正在检索内部资料…";
   try {
-    let a, sources=[],topic="";
-    if(mode==="web" && !service.web){out.textContent="当前站点未连接 Tavily。可在自托管服务端配置 TAVILY_API_KEY 启用实时检索。";return;}
-    if(service.backend || mode==="web"){
-      const result=await api("ask",{text:q,session:threadKey(),web:mode==="web",context:log.slice(-2).map(t=>t.q+" "+t.a).join("\n").slice(-1800)});
-      a=result.answer;sources=result.sources || [];
-    } else {
-      let hits=policyDocs.filter(d=>d[1].split(" ").some(k=>q.includes(k)));
-      const prior=log.at(-1)?.topic;
-      if(prior && /那|它|材料|发票|多少|凭证|超/.test(q) && !hits.some(d=>d[0]!=="费用例外")){
-        const previous=policyDocs.find(d=>d[0]===prior);
-        if(previous&&!hits.includes(previous))hits.unshift(previous);
-      }
-      topic=hits[0]?.[0] || "";
-      a=hits.length ? hits.map(d=>"《"+d[0]+"》 "+d[2]).join("\n") : "当前示例制度缺少相关依据。可询问住宿、餐费、交通、会议或请假。";
-    }
-    log.push({q,a,sources,topic});if(log.length>20)log.shift();save();showKnowledge();$("knowledge-question").value="";out.textContent="";
-  } catch(e){out.textContent=e.message;}finally{button.disabled=false;}
-}
-function initAssistant(){
-  state.knowledge=previous.knowledge || {};
-  fetch("./policies.json").then(r=>r.json()).then(d=>{policyDocs=d;}).catch(()=>{});
-  if(["localhost","127.0.0.1","::1"].includes(location.hostname)){
-    fetch("/api/status").then(r=>r.json()).then(d=>{service=d;}).catch(()=>{});
+    await libraryReady;
+    const prior = log.at(-1)?.q;
+    const context = prior && /^(那|它|还|需要|要补|怎么补)/.test(question) ? prior : "";
+    const refs = findEvidence(question, context);
+    const answer = await answerFromEvidence(context ? "上一轮："+context+"。追问："+question : question, refs, "制度问答");
+    log.push({q:question,a:answer,sources:refs});
+    if (log.length > 20) log.shift();
+    save();
+    showKnowledge();
+    $("knowledge-question").value = "";
+    status.textContent = "";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
-  $("ask-policy").onclick=()=>{showKnowledge();$("knowledge-status").textContent="";$("knowledge-dialog").showModal();};
-  $("knowledge-form").onsubmit=knowledgeAsk;
 }
 
-
+function initAssistant() {
+  state.knowledge = previous.knowledge || {};
+  initModelSettings();
+  initLibrary();
+  if (["localhost","127.0.0.1","::1"].includes(location.hostname)) {
+    fetch("/api/status").then(r => r.ok ? r.json() : {}).then(d => {
+      if (d.backend) service = d;
+    }).catch(() => {});
+  }
+  $("ask-policy").onclick = () => {
+    showKnowledge();
+    $("knowledge-status").textContent = "";
+    $("knowledge-dialog").showModal();
+  };
+  $("knowledge-form").onsubmit = knowledgeAsk;
+}

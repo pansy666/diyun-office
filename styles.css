@@ -227,3 +227,13 @@ textarea { resize: vertical; min-width: 0; }
 
 
 .application-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+
+.expense-assist textarea { display:block; width:100%; margin:5px 0; }
+.evidence-links { padding-left:1.25rem; margin:8px 0 0; }
+.evidence-links li { margin-bottom:8px; }
+.evidence-links p { margin-top:3px; }
+#model-status, #knowledge-status { margin-top:8px; }
+@media (max-width:480px) {
+  .toolbar-actions { gap:6px; }
+  #model-settings { padding-inline:6px; }
+}

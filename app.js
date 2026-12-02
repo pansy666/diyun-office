@@ -450,17 +450,23 @@ function showDetail(id, openAdvice = false) {
     workflow.href = "#workflow";
     workflow.addEventListener("click", () => dialog.close());
     advice.append(text, workflow);
+    let reviewRun = 0;
     const showAdvice = async () => {
+      const currentRun = ++reviewRun;
       text.textContent = adviceFor(record);
       advice.hidden = false;
       const query = (record.type + " " + record.reason).slice(0,400);
-      const refs = policyDocs.filter(doc => doc[1].split(" ").some(tag => query.includes(tag)));
-      if (refs.length) text.append("\n制度依据："+refs.map(doc=>"《"+doc[0]+"》"+doc[2]).join("\n"));
-      if (service.model) {
+      await libraryReady;
+      const refs = findEvidence(query + " " + (record.kind === "expense" ? "凭证 审批" : ""));
+      advice.querySelector(".evidence-links")?.remove();
+      if (refs.length) advice.append(evidenceLinks(refs));
+      if (modelAvailable() && refs.length) {
         try {
-          const reply = await api("ask",{text:("请结合内部制度提出审批核对建议："+query).slice(0,400),session:crypto.randomUUID(),web:false});
-          text.append("\n模型建议："+reply.answer);
-        } catch { text.append("\n模型暂不可用，请按上述核对项人工复核。"); }
+          const reply = await answerFromEvidence(query, refs, "审批预审");
+          if (currentRun === reviewRun) text.append("\n模型核对摘要：" + reply);
+        } catch (error) {
+          if (currentRun === reviewRun) text.append("\n" + error.message);
+        }
       }
     };
     const inspect = action("获取审批建议", "button button-secondary", showAdvice);
@@ -473,7 +479,18 @@ function showDetail(id, openAdvice = false) {
     label.append(comment);
     const controls = element("div", "dialog-actions");
     controls.append(action("驳回", "button button-danger", () => decide(id, "rejected", comment.value)), action("批准", "button button-primary", () => decide(id, "approved", comment.value)));
-    form.append(label, polishControl(comment, "审批意见", {expense: record.kind === "expense", lodging: record.kind === "expense" && record.reason.startsWith("住宿") }), controls);
+    const item = state.officeItems.find(entry => entry.recordId === id);
+    const suggestion = item?.category === "住宿" && item.receipt === "invoiceOnly" && action(
+      "以缺住宿清单为由起草", "button button-secondary", () => {
+        comment.value = "缺材料";
+        comment.dispatchEvent(new Event("input"));
+        form.querySelector(".draft-missing-material").value = "住宿清单";
+        comment.focus();
+      });
+    const writer = polishControl(comment, "审批意见", {expense: record.kind === "expense", lodging: record.kind === "expense" && record.reason.startsWith("住宿")});
+    form.append(label);
+    if (suggestion) form.append(suggestion);
+    form.append(writer, controls);
     form.addEventListener("submit", (event) => event.preventDefault());
     body.append(inspect, advice, form);
     if (openAdvice) showAdvice();

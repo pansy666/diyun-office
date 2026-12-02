@@ -1,18 +1,14 @@
 "use strict";
 
 const staff = { zhang: "张敏", zhao: "赵宁", lin: "林晓", xu: "许明" };
-const examplePolicy = {
-  "住宿": { limit: 500, unit: "晚", evidence: "住宿发票与住宿清单", ref: "演示差旅制度 §2" },
-  "餐费": { limit: 100, unit: "人次", evidence: "餐饮发票与用餐事由", ref: "演示费用制度 §3" },
-  "市内交通": { limit: 150, unit: "天", evidence: "发票与行程单", ref: "演示差旅制度 §4" }
-};
+const expenseCategories = ["住宿", "餐费", "市内交通"];
 let officeMode = "";
 let proposal;
 
 function officeIntent(text) {
   if (/办公记录|我的会议|查询会议|预检记录|会议记录|会议预约记录/.test(text)) return "log";
   if (/会议|排期|开会|约会时间/.test(text)) return "meeting";
-  if (/报销|住宿费|餐费|交通费|差旅费/.test(text)) return "expense";
+  if (/报销|住宿|餐费|交通费|差旅费|出差.*(?:元|块)|住[一二两三四五六七八九十0-9]+晚/.test(text)) return "expense";
   return "";
 }
 
@@ -88,11 +84,18 @@ function meetingFields(text) {
 }
 
 function expenseFields(text) {
-  const category = Object.keys(examplePolicy).find((name) => text.includes(name)) || (/交通/.test(text) ? "市内交通" : "住宿");
-  const amount = text.match(/(\d+(?:\.\d{1,2})?)\s*(?:元|块)/)?.[1] || "";
-  const qty = text.match(/(\d+)\s*(?:晚|人次|天)/)?.[1] || "1";
-  const options = Object.keys(examplePolicy).map((name) => [name, name]);
-  return [field("费用类型", "category", select(options, category)), field("总金额（元）", "amount", input("number", amount, {min: ".01", max: "9999999", step: ".01"})), field("数量（晚 / 人次 / 天）", "quantity", input("number", qty, {min: "1", max: "999", step: "1"})), field("凭证准备情况", "receipt", select([["unknown","待核对"],["yes","发票与明细齐全"],["no","缺少凭证"]], /齐全/.test(text) ? "yes" : /无发票|缺少凭证/.test(text) ? "no" : "unknown"))];
+  const draft = deterministicExpense(text);
+  const category = select([["", "请选择"], ...expenseCategories.map(name => [name,name])], draft.category || (text ? "" : "住宿"));
+  const fields = [
+    field("费用类型", "category", category),
+    field("总金额（元）", "amount", input("number", draft.amount || "", {min:".01",max:"9999999",step:".01"})),
+    field("数量（晚 / 人次 / 天）", "quantity", input("number", draft.quantity || (text ? "" : "1"), {min:"1",max:"999",step:"1"})),
+    field("凭证准备情况", "receipt", select([["unknown","待核对"],["yes","凭证齐全"],["invoiceOnly","仅有发票"],["no","缺少凭证"]], draft.receipt || "unknown")),
+    field("出差地点（选填）", "destination", input("text", draft.destination || "", {maxLength:40})),
+    field("开票日期（选填）", "invoiceDate", input("date", ""))
+  ];
+  for (const field of fields.slice(-2)) field.firstElementChild.required = false;
+  return fields;
 }
 
 function openOffice(mode, text = "") {
@@ -103,6 +106,7 @@ function openOffice(mode, text = "") {
   $("office-title").textContent = titles[mode];
   $("office-subtitle").textContent = hints[mode];
   $("office-result").replaceChildren();
+  $("expense-assistant").replaceChildren();
   const roleAction = $("office-role-action");
   const needsEmployee = mode !== "log" && state.role === "manager";
   roleAction.replaceChildren();
@@ -135,6 +139,7 @@ function openOffice(mode, text = "") {
     setOfficeTrace([{ name: "查询办公记录", description: "读取当前身份参与的 " + items.length + " 条会议或预检记录" }]);
   } else {
     $("office-fields").replaceChildren(...(mode === "meeting" ? meetingFields(text) : expenseFields(text)));
+    if (mode === "expense") $("expense-assistant").append(expenseAssistant(text));
     $("plan-btn").textContent = mode === "meeting" ? "查找可用时段" : "核对报销条件";
     setOfficeTrace([{ name: "任务分派", description: "选择「" + titles[mode] + "」，提取已有信息并等待核对" }]);
   }
@@ -192,7 +197,10 @@ function meetingPlan(data) {
 
 function expensePlan(data) {
   const category = data.get("category");
-  const rule = examplePolicy[category];
+  const section = library?.documents.find(doc => doc.id === "expense")?.sections.find(article => article.rule?.category === category);
+  if (!section) throw new Error("未加载相应报销制度，请刷新后重试。");
+  const rule = section.rule;
+  const referenceText = "《差旅及办公费用报销办法》" + library.version + " · " + section.id;
   const cents = Math.round(Number(data.get("amount")) * 100);
   const qty = Number(data.get("quantity"));
   const limit = rule.limit * qty;
@@ -200,19 +208,28 @@ function expensePlan(data) {
   const receipt = data.get("receipt");
   const tasks = [];
   if (excess) tasks.push("超标准 " + excess.toFixed(2) + " 元，需补充说明");
-  if (receipt !== "yes") tasks.push((receipt === "no" ? "请补齐" : "请核对") + rule.evidence);
+  if (receipt === "invoiceOnly" && category === "住宿") tasks.push("仅有发票，需补交住宿清单");
+  else if (receipt !== "yes") tasks.push((receipt === "no" ? "请补齐" : "请核对") + rule.evidence);
   const verdict = tasks.length ? tasks.join("。") + "。" : "金额在示例标准内，已声明材料齐全，可交财务复核。";
   const steps = [
     {name:"任务分派",description:"核对" + category + "费用 " + (cents / 100).toFixed(2) + " 元"},
-    {name:"制度检索",description:rule.ref + " · " + rule.limit + " 元 / " + rule.unit + "；应备" + rule.evidence},
+    {name:"制度检索",description:referenceText + " · " + rule.limit + " 元 / " + rule.unit + "；应备" + rule.evidence},
     {name:"计算与复核",description:qty + " " + rule.unit + " × " + rule.limit + " 元，标准合计 " + limit + " 元。凭证状态来自填写信息。"},
     {name:"整理核对项",description:verdict}
   ];
-  return {steps,summary:verdict,item:{kind:"expense", title:category + "预检 · " + (cents / 100).toFixed(2) + " 元"}};
+  const facts = [category + " " + (cents / 100).toFixed(2) + " 元", qty + " " + rule.unit, "标准 " + limit + " 元"];
+  if (data.get("destination")) facts.push("出差地点 " + data.get("destination").trim());
+  if (data.get("invoiceDate")) facts.push("开票日期 " + data.get("invoiceDate"));
+  return {steps, summary:facts.join(" · ") + "\n" + verdict,
+    item:{kind:"expense", category, receipt, title:category + "预检 · " + (cents / 100).toFixed(2) + " 元"}};
 }
 
-function runOfficePlan(event) {
+async function runOfficePlan(event) {
   event.preventDefault();
+  if (!library && officeMode === "expense") {
+    await libraryReady;
+    if (!$("office-dialog").open || officeMode !== "expense" || !$("office-form").reportValidity()) return;
+  }
   const result = $("office-result");
   result.replaceChildren();
   proposal = null;
