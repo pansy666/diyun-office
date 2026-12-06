@@ -87,7 +87,7 @@ function polishControl(field, purpose, context = {}) {
         if (stale()) { feedback.textContent = "填写内容有变化，请重新生成草稿。"; return; }
         if (draft.length > field.maxLength) { feedback.textContent = "草稿超过字数限制，请缩短原文后重试。"; return; }
         field.value = draft;
-        refresh();
+        field.dispatchEvent(new Event("input", {bubbles:true}));
         feedback.replaceChildren();
       }));
     } catch (error) {

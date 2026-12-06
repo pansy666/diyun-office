@@ -37,7 +37,7 @@ def new_document(title, intro):
 output = ROOT / "knowledge"
 output.mkdir(exist_ok=True)
 for filename, title, intro in [
-    ("office-policies.docx", "办公制度与凭证清单", "用于演示费用报销、请假及会议申请的办理和审批。单据中的金额、日期与材料由申请人核对，最终由主管确认。"),
+    ("office-policies.docx", "办公制度与凭证清单", "用于演示费用报销、请假及会议申请的办理和审批。金额、日期与材料由申请人核对。报销按授权条款自动处理或转交主管，请假和会议由主管审批。"),
     ("office-cases.docx", "模拟历史审批案例", "以下为虚构单据及处理记录。使用时先核对现行条款，再参考类似案例的处理与补件要求。"),
 ]:
     document = new_document(title, intro)

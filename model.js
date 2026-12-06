@@ -146,7 +146,7 @@ function renderLibrary() {
 }
 
 function initLibrary() {
-  libraryReady = fetch("./knowledge.json?v=1").then(response => {
+  libraryReady = fetch("./knowledge.json?v=expense-agents-1").then(response => {
     if (!response.ok) throw Error("知识库不可用");
     return response.json();
   }).then(data => { library = data; }).catch(() => {});

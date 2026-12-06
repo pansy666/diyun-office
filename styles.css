@@ -131,6 +131,8 @@ h1, h2, p { margin: 0; }
 .queue-meta { display: block; color: var(--muted); font-size: .76rem; margin-top: 5px; }
 .tag { display: inline-block; width: fit-content; border-radius: 99px; font-size: .75rem; font-weight: 650; padding: 4px 8px; white-space: nowrap; }
 .tag.pending { background: #fff1d9; color: #815013; }
+.tag.needsMaterials { background: #fff1d9; color: #815013; }
+.tag.checking { background: #f2ecfa; color: #634c83; }
 .tag.approved { background: #dff5e8; color: #146348; }
 .tag.rejected { background: #fde8eb; color: #962b4e; }
 .tag.neutral { background: #f2ecfa; color: #634c83; }
@@ -229,6 +231,8 @@ textarea { resize: vertical; min-width: 0; }
 .application-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
 
 .expense-assist textarea { display:block; width:100%; margin:5px 0; }
+.form-fields label.expense-exception { display:flex; align-items:center; }
+.expense-exception input { width:auto; }
 .expense-materials { margin-block:12px 8px; }
 .expense-materials h3 { margin:0 0 6px; font-size:1rem; }
 .expense-materials input[type="file"] { width:100%; min-width:0; }

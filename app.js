@@ -118,7 +118,7 @@ function addDays(date, offset) {
   return result.toISOString().slice(0, 10);
 }
 const relativeDate = (offset) => addDays(today, offset);
-const statusLabels = { pending: "待审批", approved: "已通过", rejected: "已驳回" };
+const statusLabels = { checking:"Agent 核验中", pending:"待审批", needsMaterials:"待员工补件", approved:"已通过", rejected:"已驳回" };
 const roles = {
   manager: { id: "zhang", name: "张敏", title: "部门主管" },
   employee: { id: "zhao", name: "赵宁", title: "部门员工" }
@@ -161,7 +161,7 @@ const state = {
 const person = () => roles[state.role];
 const ownRecords = () => state.records.filter((record) => record.owner === person().id);
 const canReview = (record) => state.role === "manager" && record.owner !== person().id && record.status === "pending";
-const pendingRecords = () => state.role === "manager" ? state.records.filter(canReview) : ownRecords().filter((record) => record.status === "pending");
+const pendingRecords = () => state.role === "manager" ? state.records.filter(canReview) : ownRecords().filter(record => ["pending", "checking", "needsMaterials"].includes(record.status));
 const getRecord = (id) => state.records.find((record) => record.id === id);
 const canSee = (record) => record && (state.role === "manager" || record.owner === person().id);
 const chatMessages = () => state.chats[state.role] ||= [{ role: "assistant", text: defaultReply }];
@@ -205,8 +205,8 @@ function toast(text) {
   toastTimer = setTimeout(() => { $("toast").hidden = true; }, 3200);
 }
 
-function tag(status) {
-  return element("span", "tag " + status, statusLabels[status]);
+function tag(status, record) {
+  return element("span", "tag " + status, record?.expense ? expenseStatus(record) : statusLabels[status]);
 }
 function compactDate(date) {
   return String(Number(date.slice(5, 7))) + "月" + Number(date.slice(8, 10)) + "日";
@@ -297,7 +297,7 @@ function renderQueue(records) {
     const copy = element("span", "queue-copy");
     const name = state.role === "manager" ? record.name + " · " : "";
     copy.append(element("span", "queue-title", name + record.type), element("span", "queue-meta", period(record) + " · " + (record.kind ? record.type : numberOfDays(record) + "天")));
-    item.append(element("span", "queue-avatar", record.name.slice(0, 1)), copy, tag(record.status));
+    item.append(element("span", "queue-avatar", record.name.slice(0, 1)), copy, tag(record.status, record));
     queue.append(item);
   }
 }
@@ -325,7 +325,7 @@ function renderTable(target, records, pending) {
     row.insertCell().textContent = record.id;
     row.insertCell().textContent = pending ? record.name + " · " + record.type : record.type;
     row.insertCell().textContent = period(record) + " · " + (record.kind ? record.type : numberOfDays(record) + "天");
-    row.insertCell().append(tag(record.status));
+    row.insertCell().append(tag(record.status, record));
     row.insertCell().append(action(pending ? "处理" : "查看", "button button-secondary", () => showDetail(record.id)));
   }
   wrap.append(table);
@@ -364,8 +364,9 @@ function render() {
   renderRecords();
   renderTable("pending-list", manager ? pending : [], true);
   $("review-history").hidden = !manager;
-  if (manager) renderTable("reviewed-list", state.records.filter(r => r.owner !== person().id && r.status !== "pending"), false);
+  if (manager) renderTable("reviewed-list", state.records.filter(r => r.owner !== person().id && ["approved","rejected","needsMaterials"].includes(r.status)), false);
   renderTrace();
+  scheduleExpenseRecovery();
 }
 
 let leaveDraftListeners;
@@ -440,10 +441,33 @@ function showDetail(id, openAdvice = false) {
   addDetailRow(details, "业务类型", record.type);
   addDetailRow(details, "日期", record.start + " 至 " + record.end + (record.kind ? "" : "（" + numberOfDays(record) + "天）"));
   addDetailRow(details, "事由", record.reason);
-  addDetailRow(details, "状态", tag(record.status));
+  addDetailRow(details, "状态", tag(record.status, record));
   if (record.comment) addDetailRow(details, "审批意见", record.comment);
   body.replaceChildren(details);
-  if (record.expense) body.append(expenseReviewPanel(record, canReview(record)));
+  if (record.expense) {
+    body.append(expenseReviewPanel(record, canReview(record)), showExpenseHistory(record.expense));
+    const ids = record.expense.policyIds;
+    const policy = element("div");
+    body.append(policy);
+    libraryReady.then(() => {
+      const sources = findEvidence(ids.join(" ")).filter(source => ids.includes(source.id));
+      if (sources.length) policy.append(element("h3", "", "相关制度"), evidenceLinks(sources));
+    });
+    if (canSupplement(record)) {
+      const employeeActions = element("div", "dialog-actions");
+      employeeActions.append(action("补件并重新提交", "button button-primary", () => openExpenseSupplement(record)));
+      if (record.status === "rejected") {
+        employeeActions.append(action("申请人工复核", "button button-secondary", () => {
+          if (getRecord(id) !== record || !canSupplement(record) || record.status !== "rejected") return;
+          if (updateExpenseRecord(record, "pending", "员工", "申请人工复核", "员工对自动驳回申请人工复核，请主管核对原申请及驳回记录。")) {
+            refreshExpenseResult(id);
+            toast(id + " 已提交人工复核。");
+          }
+        }));
+      }
+      body.append(employeeActions);
+    }
+  }
 
   if (canReview(record)) {
     const advice = element("div", "advice");
@@ -481,6 +505,9 @@ function showDetail(id, openAdvice = false) {
     comment.placeholder = "填写审批意见（可选）";
     label.append(comment);
     const controls = element("div", "dialog-actions");
+    if (record.expense) {
+      controls.append(action("要求补件", "button button-secondary", () => decide(id, "needsMaterials", comment.value)));
+    }
     controls.append(action("驳回", "button button-danger", () => decide(id, "rejected", comment.value)), action("批准", "button button-primary", () => decide(id, "approved", comment.value)));
     const item = state.officeItems.find(entry => entry.recordId === id);
     const missingLodgingList = record.expense
@@ -498,15 +525,8 @@ function showDetail(id, openAdvice = false) {
     if (suggestion) form.append(suggestion);
     form.append(writer, controls);
     form.addEventListener("submit", (event) => event.preventDefault());
-    if (record.expense) {
-      const policy = element("p");
-      body.append(policy, form);
-      libraryReady.then(() => {
-        const ids = record.expense.policyIds;
-        const sources = findEvidence(ids.join(" ")).filter(source => ids.includes(source.id));
-        if (sources.length) policy.replaceWith(evidenceLinks(sources));
-      });
-    } else {
+    if (record.expense) body.append(form);
+    else {
       body.append(inspect, advice, form);
       if (openAdvice) showAdvice();
     }
@@ -520,9 +540,16 @@ function decide(id, status, comment) {
     toast("此申请当前无法审批。");
     return;
   }
-  if (status === "rejected" && !comment.trim()) { window.alert("请填写驳回理由，方便员工修改。"); return; }
-  record.status = status;
-  record.comment = comment.trim();
+  const reason = comment.trim();
+  if (status === "needsMaterials" && !record.expense) return;
+  if (status !== "approved" && !reason) { window.alert(status === "needsMaterials" ? "请填写具体需要补充的材料。" : "请填写驳回理由，方便员工修改。"); return; }
+  if (record.expense) {
+    const actions = {approved:"人工批准", rejected:"人工驳回", needsMaterials:"要求补件"};
+    if (!updateExpenseRecord(record, status, "主管", actions[status], reason || "主管已确认本次报销。")) return;
+  } else {
+    record.status = status;
+    record.comment = reason;
+  }
   recordTrace("decision", [{ name: "审批操作", description: record.id + " · " + statusLabels[status] }]);
   $("detail-dialog").close();
   save();
@@ -550,7 +577,7 @@ function parseDraft(message) {
 
 function summarise(records, empty) {
   if (!records.length) return empty;
-  return records.slice(0, 5).map((record) => record.id + " · " + record.name + " · " + record.type + " · " + period(record) + " · " + statusLabels[record.status]).join("\n") +
+  return records.slice(0, 5).map((record) => record.id + " · " + record.name + " · " + record.type + " · " + period(record) + " · " + expenseStatus(record)).join("\n") +
     (records.length > 5 ? "\n其余记录可在左侧导航查看。" : "");
 }
 
@@ -652,4 +679,5 @@ window.addEventListener("storage", event => {
   state.records = latest.records;
   state.officeItems = latest.officeItems || [];
   render();
+  if ($("detail-dialog").open && $("detail-id").textContent) showDetail($("detail-id").textContent);
 });
