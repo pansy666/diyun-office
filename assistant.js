@@ -156,10 +156,12 @@ function initAssistant() {
       if (d.backend) service = d;
     }).catch(() => {});
   }
-  $("ask-policy").onclick = () => {
+  const openKnowledge = () => {
     showKnowledge();
     $("knowledge-status").textContent = "";
     $("knowledge-dialog").showModal();
   };
+  $("ask-policy").onclick = openKnowledge;
+  document.querySelector("[data-policy-question]").onclick = openKnowledge;
   $("knowledge-form").onsubmit = knowledgeAsk;
 }

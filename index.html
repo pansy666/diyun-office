@@ -7,14 +7,14 @@
   <meta name="color-scheme" content="light">
   <title>智能办公agent · 工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="styles.css?v=expense-agents-1">
+  <link rel="stylesheet" href="styles.css?v=workflow-studio-1">
   <script defer src="model.js?v=expense-agents-1"></script>
-  <script defer src="assistant.js?v=expense-agents-1"></script>
+  <script defer src="assistant.js?v=workflow-studio-1"></script>
   <script defer src="expense-materials.js?v=expense-agents-1"></script>
   <script defer src="expense-assist.js?v=expense-agents-1"></script>
   <script defer src="expense-workflow.js?v=expense-agents-1"></script>
   <script defer src="office.js?v=expense-agents-1"></script>
-  <script defer src="app.js?v=expense-agents-1"></script>
+  <script defer src="app.js?v=workflow-studio-1"></script>
 </head>
 <body>
   <aside class="sidebar" aria-label="侧边导航">
@@ -46,7 +46,7 @@
 
     <main class="main">
       <section class="page" id="home" aria-labelledby="home-title">
-        <div class="page-heading"><div><h1 id="home-title">办公工作台</h1><p id="greeting"></p></div><button class="button button-primary" data-open-form><span data-icon="plus"></span>发起请假</button></div>
+        <div class="page-heading"><div><h1 id="home-title">办公工作台</h1><p id="greeting"></p></div></div>
         <section class="hero" aria-labelledby="hero-title">
           <canvas id="orbit" aria-hidden="true"></canvas>
           <div class="hero-content">
@@ -99,22 +99,35 @@
       </section>
 
       <section class="page hidden" id="workflow" aria-labelledby="workflow-title">
-        <div class="page-heading"><div><h1 id="workflow-title">Agent 流程</h1><p>查看办公助手最近一次操作经过的步骤。</p></div><a class="button button-primary" href="#home"><span data-icon="message"></span>回到工作台</a></div>
-        <section class="card flow-card" aria-labelledby="expense-flow-title">
-          <h2 id="expense-flow-title">报销双 Agent 流程</h2>
-          <ol>
-            <li><strong>填报 Agent</strong> 提取字段、识别票据、提示缺件，由员工核对并确认提交。</li>
-            <li><strong>审批 Agent</strong> 读取提交版本和原始凭证，查制度并核对金额与材料。</li>
-            <li><strong>自动决定</strong> 必交图片确实未上传可自动驳回。凭证核验通过、符合费用标准且在授权额度内可自动批准。</li>
-            <li><strong>主管处理</strong> 超额度、证据不清或例外情形进入待办。主管可批准、驳回或要求补件。</li>
-            <li><strong>员工跟进</strong> 查看决定和依据，可补件生成新版本，或对自动驳回申请人工复核。</li>
-          </ol>
-        </section>
+        <div class="page-heading"><div><h1 id="workflow-title">Agent 流程</h1><p>员工确认报销单后，填报 Agent 将本次表单和凭证交给审批 Agent。</p></div></div>
         <div class="workflow-grid">
-          <section class="card flow-card"><span class="card-icon" data-icon="workflow"></span><h2>对话主流程</h2><p>识别意图、选择业务分支，并返回工具执行结果。</p><ol><li>识别意图与提取信息</li><li>路由到对应业务</li><li>执行工具与整理回复</li></ol></section>
-          <section class="card flow-card"><span class="card-icon amber-icon" data-icon="spark"></span><h2>反思补搜流程</h2><p>生成审批建议，检查依据，并在需要时补充资料。</p><ol><li>生成初步建议</li><li>检查依据是否充分</li><li>按需补搜并修订建议</li></ol></section>
+          <section class="card agent-card drafting" aria-labelledby="filing-title">
+            <header><span class="agent-symbol" data-icon="file" aria-hidden="true"></span><h2 id="filing-title">填报 Agent</h2><p>从费用描述和票据生成报销草稿</p></header>
+            <dl class="agent-steps">
+              <div><dt>提取字段</dt><dd>从描述中填写费用类别、金额和数量，支持从发票图片读取金额和日期。</dd></div>
+              <div><dt>提示缺件</dt><dd>按费用类型检查所需材料，列出缺少的凭证和超标金额。</dd></div>
+              <div><dt>确认提交</dt><dd>员工核对草稿、补充公务事由，确认后生成申请编号。</dd></div>
+            </dl>
+            <footer><button class="button button-primary" data-scene="expense" type="button">填写报销申请<span data-icon="chevron"></span></button></footer>
+          </section>
+          <section class="card agent-card reviewing" aria-labelledby="review-agent-title">
+            <header><span class="agent-symbol" data-icon="check-circle" aria-hidden="true"></span><h2 id="review-agent-title">审批 Agent</h2><p>对照制度与原始凭证，处理已提交的报销单</p></header>
+            <dl class="agent-steps">
+              <div><dt>自动批准</dt><dd>凭证核验一致、符合费用标准，且总额不超过 300 元。</dd></div>
+              <div><dt>自动驳回</dt><dd>必交图片缺失，经提醒仍提交。员工可补件或申请人工复核。</dd></div>
+              <div><dt>转交主管</dt><dd>超过额度、图片模糊、资料冲突或核验失败时，由主管处理。</dd></div>
+            </dl>
+            <footer><a class="button button-secondary" id="workflow-review-link" href="#records"><span>查看我的申请</span><span data-icon="chevron"></span></a></footer>
+          </section>
         </div>
-        <section class="card flow-card trace-card" aria-labelledby="trace-title"><div class="record-header"><h2 id="trace-title">最近一次运行</h2><span class="tag neutral">规则执行轨迹</span></div><div id="trace"></div></section>
+        <section class="office-tools" aria-labelledby="office-tools-title"><h2 id="office-tools-title">其他办公功能</h2>
+          <div class="tool-links">
+            <button type="button" data-open-form><span class="card-icon" data-icon="users"></span><span><strong>请假申请</strong><small>填写事由，提交主管审批</small></span><span data-icon="chevron"></span></button>
+            <button type="button" data-scene="meeting"><span class="card-icon amber-icon" data-icon="calendar"></span><span><strong>会议排期</strong><small>检查空档与会议室冲突</small></span><span data-icon="chevron"></span></button>
+            <button type="button" data-policy-question><span class="card-icon mint" data-icon="message"></span><span><strong>制度问答</strong><small>查公司条款和历史案例</small></span><span data-icon="chevron"></span></button>
+          </div>
+        </section>
+        <section class="card trace-card" aria-labelledby="trace-title"><h2 id="trace-title">最近一次运行</h2><div id="trace"></div></section>
       </section>
     </main>
   </div>

@@ -240,7 +240,7 @@ function navigate() {
 function recordTrace(route, extra = []) {
   state.trace = [
     { name: "识别意图", description: notices[route] },
-    { name: "任务路由", description: route === "suggestion" ? "进入反思补搜流程" : "对话主流程选择对应业务分支" },
+    { name: "任务路由", description: route === "suggestion" ? "核对申请及办理依据" : "选择对应的办公业务" },
     ...extra,
     { name: "生成回复", description: "将处理结果返回给用户" }
   ];
@@ -252,7 +252,7 @@ function renderTrace() {
   const trace = $("trace");
   trace.replaceChildren();
   if (!state.trace.length) {
-    trace.append(element("p", "", "完成一次查询、请假或审批建议后，这里会显示运行轨迹。"));
+    trace.append(element("p", "", "提交报销或办理其他业务后，可在这里查看实际执行步骤。"));
     return;
   }
   const list = element("ol");
@@ -355,6 +355,9 @@ function render() {
   $("queue-title").textContent = manager ? "待办审批" : "等待审批";
   $("queue-subtitle").textContent = manager ? "需要你处理的员工申请" : "你已提交的申请";
   const pendingLink = manager ? "#pending" : "#records";
+  const reviewLink = $("workflow-review-link");
+  reviewLink.href = pendingLink;
+  reviewLink.firstElementChild.textContent = manager ? "打开待办审批" : "查看我的申请";
   $("queue-link").href = pendingLink;
   $("metric-pending").closest("a").href = pendingLink;
   const commands = ["安排明天上午9点和赵宁开会", "预检住宿费680元", "我想请假", "查询我的申请"];
