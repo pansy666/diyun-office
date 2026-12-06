@@ -171,8 +171,10 @@ let lastPage;
 function save() {
   try {
     localStorage.setItem(storeKey, JSON.stringify(state));
+    return true;
   } catch {
     toast("浏览器存储不可用，刷新后可能丢失本次操作。");
+    return false;
   }
 }
 
@@ -441,6 +443,7 @@ function showDetail(id, openAdvice = false) {
   addDetailRow(details, "状态", tag(record.status));
   if (record.comment) addDetailRow(details, "审批意见", record.comment);
   body.replaceChildren(details);
+  if (record.expense) body.append(expenseReviewPanel(record, canReview(record)));
 
   if (canReview(record)) {
     const advice = element("div", "advice");
@@ -480,7 +483,10 @@ function showDetail(id, openAdvice = false) {
     const controls = element("div", "dialog-actions");
     controls.append(action("驳回", "button button-danger", () => decide(id, "rejected", comment.value)), action("批准", "button button-primary", () => decide(id, "approved", comment.value)));
     const item = state.officeItems.find(entry => entry.recordId === id);
-    const suggestion = item?.category === "住宿" && item.receipt === "invoiceOnly" && action(
+    const missingLodgingList = record.expense
+      ? record.expense.materials.some(material => material.label === "住宿清单" && !material.name)
+      : item?.category === "住宿" && item.receipt === "invoiceOnly";
+    const suggestion = missingLodgingList && action(
       "以缺住宿清单为由起草", "button button-secondary", () => {
         comment.value = "缺材料";
         comment.dispatchEvent(new Event("input"));
@@ -492,8 +498,18 @@ function showDetail(id, openAdvice = false) {
     if (suggestion) form.append(suggestion);
     form.append(writer, controls);
     form.addEventListener("submit", (event) => event.preventDefault());
-    body.append(inspect, advice, form);
-    if (openAdvice) showAdvice();
+    if (record.expense) {
+      const policy = element("p");
+      body.append(policy, form);
+      libraryReady.then(() => {
+        const ids = record.expense.policyIds;
+        const sources = findEvidence(ids.join(" ")).filter(source => ids.includes(source.id));
+        if (sources.length) policy.replaceWith(evidenceLinks(sources));
+      });
+    } else {
+      body.append(inspect, advice, form);
+      if (openAdvice) showAdvice();
+    }
   }
   if (!dialog.open) dialog.showModal();
 }

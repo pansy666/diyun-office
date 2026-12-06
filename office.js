@@ -206,21 +206,26 @@ function expensePlan(data) {
   const limit = rule.limit * qty;
   const excess = Math.max(0, cents - Math.round(limit * 100)) / 100;
   const receipt = data.get("receipt");
+  const files = selectedExpenseMaterials(category);
   const tasks = [];
   if (excess) tasks.push("超标准 " + excess.toFixed(2) + " 元，需补充说明");
-  if (receipt === "invoiceOnly" && category === "住宿") tasks.push("仅有发票，需补交住宿清单");
-  else if (receipt !== "yes") tasks.push((receipt === "no" ? "请补齐" : "请核对") + rule.evidence);
-  const verdict = tasks.length ? tasks.join("。") + "。" : "金额在示例标准内，已声明材料齐全，可交财务复核。";
+  const missing = files.filter(material => !material.file).map(material => material.label);
+  if (missing.length) tasks.push("本单未上传" + missing.join("、"));
+  const verdict = tasks.length ? tasks.join("。") + "。" : "金额在示例标准内，凭证已附，内容待核对。";
   const steps = [
     {name:"任务分派",description:"核对" + category + "费用 " + (cents / 100).toFixed(2) + " 元"},
     {name:"制度检索",description:referenceText + " · " + rule.limit + " 元 / " + rule.unit + "；应备" + rule.evidence},
-    {name:"计算与复核",description:qty + " " + rule.unit + " × " + rule.limit + " 元，标准合计 " + limit + " 元。凭证状态来自填写信息。"},
+    {name:"计算与复核",description:qty + " " + rule.unit + " × " + rule.limit + " 元，标准合计 " + limit + " 元。已上传 " + (files.length - missing.length) + " 份凭证。"},
     {name:"整理核对项",description:verdict}
   ];
   const facts = [category + " " + (cents / 100).toFixed(2) + " 元", qty + " " + rule.unit, "标准 " + limit + " 元"];
   if (data.get("destination")) facts.push("出差地点 " + data.get("destination").trim());
   if (data.get("invoiceDate")) facts.push("开票日期 " + data.get("invoiceDate"));
-  return {steps, summary:facts.join(" · ") + "\n" + verdict,
+  return {steps, files, expense:{
+    category, excess, claimedFields:{cents, quantity:qty, invoiceDate:data.get("invoiceDate") || null},
+    policyIds:[section.id, "BX-04", category === "住宿" ? "PZ-01" : "PZ-02"],
+    materials:files.map(({id, label, file}) => ({id, label, name:file?.name || ""}))
+  }, summary:facts.join(" · ") + "\n" + verdict,
     item:{kind:"expense", category, receipt, title:category + "预检 · " + (cents / 100).toFixed(2) + " 元"}};
 }
 
@@ -257,21 +262,49 @@ async function runOfficePlan(event) {
   block.scrollIntoView({block:"nearest"});
 }
 
-function commitOffice() {
+async function commitOffice(event) {
   if (!proposal?.item || state.role !== "employee") return;
-  const item = proposal.item;
+  const current = proposal;
+  const button = event.currentTarget;
+  button.disabled = true;
+  const item = current.item;
   if (item.kind === "meeting" && conflict(item.date, item.begin, item.end, item.attendees)) {
     proposal = null;
     $("office-result").replaceChildren(element("p","form-error","时段已被占用，请重新查找。"));
     return;
   }
   const confirmation = "已提交主管审批";
-  const steps = [...proposal.steps, {name:"确认并写入", description:"已写入当前浏览器的办公记录"}];
+  const steps = [...current.steps, {name:"确认并写入", description:"已写入当前浏览器的办公记录"}];
   const note = $("office-reason")?.value.trim();
-  const entry = {...item, owner:person().id, summary:proposal.summary + (note ? "\n申请说明："+note : ""), steps};
+  const expense = current.expense ? {...current.expense, note, key:crypto.randomUUID()} : null;
+  const files = Object.fromEntries((current.files || []).filter(material => material.file).map(material => [material.id, material.file]));
+  const hasFiles = Object.keys(files).length > 0;
+  if (hasFiles) {
+    try {
+      await expenseFileRequest("readwrite", store => store.add(files, expense.key));
+    } catch {
+      button.disabled = false;
+      toast("凭证保存失败，申请尚未提交。请检查浏览器存储后重试。");
+      return;
+    }
+  }
+  if (proposal !== current || state.role !== "employee" || !$("office-dialog").open) {
+    if (hasFiles) await expenseFileRequest("readwrite", store => store.delete(expense.key)).catch(() => {});
+    return;
+  }
+  const entry = {...item, owner:person().id, summary:current.summary + (note ? "\n申请说明："+note : ""), steps};
   registerOffice(entry);
+  if (expense) getRecord(entry.recordId).expense = expense;
   state.officeItems.unshift(entry);
-  chatMessages().push({role:"assistant",text:confirmation + " · " + item.title + "\n" + proposal.summary,steps});
+  if (!save()) {
+    state.records.shift();
+    state.officeItems.shift();
+    if (hasFiles) await expenseFileRequest("readwrite", store => store.delete(expense.key)).catch(() => {});
+    button.disabled = false;
+    toast("申请未能保存，请检查浏览器存储后重试。");
+    return;
+  }
+  chatMessages().push({role:"assistant",text:confirmation + " · " + item.title + "\n" + current.summary,steps});
   setOfficeTrace(steps);
   proposal = null;
   $("office-dialog").close();
